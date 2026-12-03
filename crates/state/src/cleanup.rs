@@ -13,7 +13,7 @@
 //! an agent stop mid-cleanup resumes safely instead of repeating or losing data.
 use crate::store::{Error, Result, Store, event};
 use crate::uploads::{self, UploadState};
-use rusqlite::{params, Transaction};
+use rusqlite::{Transaction, params};
 use rustix::fs::{self as fs, AtFlags, FlockOperation, Mode, OFlags, ResolveFlags};
 use std::fs::File;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -126,7 +126,12 @@ impl Store {
                 Err(e) => {
                     report.failed = true;
                     report.error = Some(format!("{e}"));
-                    event(&tx, None, "CLEANUP_FAILED", Some("CLEANUP_RECLAIM_INTERRUPTED"))?;
+                    event(
+                        &tx,
+                        None,
+                        "CLEANUP_FAILED",
+                        Some("CLEANUP_RECLAIM_INTERRUPTED"),
+                    )?;
                     break;
                 }
             }
@@ -166,8 +171,7 @@ fn classify(tx: &Transaction<'_>) -> Result<(Vec<CleanupStat>, Vec<String>)> {
     let already_reclaimed = completed_reclaims(tx)?;
     for row in rows {
         all_ids.push(row.upload_id.clone());
-        let (kind, removed_ingress, removed_artifact) =
-            decide(tx, &row, &already_reclaimed);
+        let (kind, removed_ingress, removed_artifact) = decide(tx, &row, &already_reclaimed);
         cleaned.push(CleanupStat {
             upload_id: row.upload_id.clone(),
             kind,
@@ -180,9 +184,7 @@ fn classify(tx: &Transaction<'_>) -> Result<(Vec<CleanupStat>, Vec<String>)> {
 
 /// Which upload ids have a completed ledger reclaim already on disk.
 fn completed_reclaims(tx: &Transaction<'_>) -> Result<std::collections::HashSet<String>> {
-    let mut stmt = tx.prepare(
-        "SELECT upload_id FROM cleanup WHERE completed_ms IS NOT NULL",
-    )?;
+    let mut stmt = tx.prepare("SELECT upload_id FROM cleanup WHERE completed_ms IS NOT NULL")?;
     let ids = stmt
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -205,11 +207,7 @@ fn decide(
     // A prior run already cleared its copies; report what it removed and never
     // reclaim it again on this or any later run.
     if already_reclaimed.contains(&row.upload_id) {
-        return (
-            CleanupKind::Keep,
-            false,
-            false,
-        );
+        return (CleanupKind::Keep, false, false);
     }
     match row.state {
         // Active or still receiving: never remove, regardless of age.
@@ -243,7 +241,9 @@ fn decide(
 
 fn age_ok(row: &UploadRow) -> bool {
     if let Some(created) = i64::try_from(row.created_ms).ok() {
-        now_ms().map_or(false, |now| now.saturating_sub(created as u64) >= ABANDONED_RETAIN_MS)
+        now_ms().map_or(false, |now| {
+            now.saturating_sub(created as u64) >= ABANDONED_RETAIN_MS
+        })
     } else {
         false
     }
@@ -270,9 +270,11 @@ fn reclaim(
     )?;
 
     // If a previous run already completed, report no further removals.
-    let done: Option<bool> = tx
-        .query_row("SELECT completed_ms IS NOT NULL FROM cleanup WHERE cleanup_id=?1", [cleanup_id.as_str()], |r| r
-            .get(0))?;
+    let done: Option<bool> = tx.query_row(
+        "SELECT completed_ms IS NOT NULL FROM cleanup WHERE cleanup_id=?1",
+        [cleanup_id.as_str()],
+        |r| r.get(0),
+    )?;
     if done == Some(true) {
         return Ok(ReclaimMark {
             removed_ingress: false,
@@ -348,10 +350,7 @@ fn kept_names(all_ids: &[String]) -> Vec<String> {
     all_ids.to_vec()
 }
 fn kept_artifact_names(all_ids: &[String]) -> Vec<String> {
-    all_ids
-        .iter()
-        .map(|id| format!("{id}.uli4"))
-        .collect()
+    all_ids.iter().map(|id| format!("{id}.uli4")).collect()
 }
 
 fn scan_dir(

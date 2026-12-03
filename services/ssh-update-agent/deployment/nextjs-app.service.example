@@ -1,0 +1,27 @@
+[Unit]
+Description=SSH Update isolated Next test application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+# This must match application_uid/application_gid in the reviewed plan.
+User=21003
+Group=21003
+WorkingDirectory=/opt/ssh-update-test/UliUpS/published/current
+ExecStart=/usr/bin/node /opt/ssh-update-test/UliUpS/published/current/node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3030
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+KillMode=control-group
+Delegate=no
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

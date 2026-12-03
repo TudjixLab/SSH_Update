@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/uli4", "crates/protocol", "crates/state", "services/uli-ups"]
+members = ["crates/uli4", "crates/protocol", "crates/transport", "crates/state", "services/ssh-update-agent", "crates/client"]
 resolver = "2"
 
 [workspace.package]

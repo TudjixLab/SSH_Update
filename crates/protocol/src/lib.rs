@@ -69,6 +69,9 @@ pub enum Command {
     RequestRollback {
         release_id: String,
     },
+    RequestAgentUpdate {
+        upload_id: String,
+    },
     Health {},
     AgentVersion {},
 }
@@ -160,7 +163,8 @@ impl Request {
             }
             Command::ResumeUpload { upload_id }
             | Command::FinalizeUpload { upload_id }
-            | Command::ValidateRelease { upload_id } => identifier(upload_id, "upload_id")?,
+            | Command::ValidateRelease { upload_id }
+            | Command::RequestAgentUpdate { upload_id } => identifier(upload_id, "upload_id")?,
             Command::StartDeploy { release_id } | Command::RequestRollback { release_id } => {
                 identifier(release_id, "release_id")?
             }
@@ -298,6 +302,38 @@ mod tests {
         assert_eq!(
             decode_request_from_reader(bytes.as_slice()),
             Err(DecodeError::MessageTooLarge)
+        );
+    }
+
+    #[test]
+    fn official_update_is_optional_and_strict() {
+        let request = decode_request(&message(
+            r#"{"type":"request_agent_update","upload_id":"u-1"}"#,
+        ))
+        .unwrap();
+        assert_eq!(
+            request.command,
+            Command::RequestAgentUpdate {
+                upload_id: "u-1".into()
+            }
+        );
+        assert!(
+            decode_request(&message(
+                r#"{"type":"request_agent_update","upload_id":"../bad"}"#
+            ))
+            .is_err()
+        );
+        assert!(
+            decode_request(&message(
+                r#"{"type":"request_agent_update","upload_id":"u-1","command":"shell"}"#
+            ))
+            .is_err()
+        );
+        assert_eq!(
+            decode_request(&message(r#"{"type":"hello"}"#))
+                .unwrap()
+                .command,
+            Command::Hello {}
         );
     }
 

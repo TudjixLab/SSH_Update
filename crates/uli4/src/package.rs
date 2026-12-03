@@ -71,6 +71,13 @@ impl VerifiedPackage {
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
+    /// Read the already-opened package descriptor, not a second path lookup.
+    /// The receiver must still verify the complete digest and signature.
+    pub fn artifact_reader(&self) -> Result<File> {
+        let mut file = self.file.try_clone()?;
+        file.seek(SeekFrom::Start(0))?;
+        Ok(file)
+    }
     pub fn base_release(&self) -> BaseRelease {
         self.result.clone()
     }

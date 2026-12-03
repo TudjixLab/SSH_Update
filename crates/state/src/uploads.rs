@@ -197,6 +197,35 @@ fn digest(file: &mut File, size: u64) -> Result<String> {
     Ok(hex::encode(hash.finalize()))
 }
 impl Store {
+    pub fn upload(&self, id: &str) -> Result<Upload> {
+        require(id_ok(id), "UPLOAD_ID_INVALID")?;
+        read_upload(&self.connection, id)
+    }
+    /// Reserve a validation request in the existing durable request namespace.
+    /// This only binds the identity; signature verification is still required.
+    pub fn reserve_validation(&mut self, request: &Request) -> Result<Upload> {
+        request
+            .validate_for_instance(&self.instance.instance_id)
+            .map_err(|_| Error::Rejected("STATE_REQUEST_INVALID"))?;
+        let (Command::ValidateRelease { upload_id } | Command::RequestAgentUpdate { upload_id }) =
+            &request.command
+        else {
+            return Err(Error::Rejected("STATE_COMMAND_UNSUPPORTED"));
+        };
+        let hash = request_digest(request)?;
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let old = prior_upload(&tx, request, &hash)?;
+        let upload = read_upload(&tx, upload_id)?;
+        require(upload.state == UploadState::Sealed, "UPLOAD_NOT_SEALED")?;
+        if old.is_none() {
+            reserve(&tx, request, &hash, &upload)?;
+        }
+        tx.commit()?;
+        Ok(upload)
+    }
+
     /// Reserve one upload per accepted request ID, never a client-provided path.
     pub fn begin_upload(&mut self, request: &Request, limits: UploadLimits) -> Result<Upload> {
         request

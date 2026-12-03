@@ -1,0 +1,52 @@
+[package]
+name = "uliup-transport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2.workspace = true
+hex.workspace = true
+# Control-plane schema (Request/Command) that the Linux Store is driven over.
+# Same-owner crate as `state`; keeps the transport crate storage-agnostic on
+# Windows while giving it the real Store on Linux.
+uliup-protocol = { path = "../protocol" }
+
+# SSH data-plane transport. Pure-Rust `ring` backend (no aws-lc-sys C toolchain)
+# and russh is async/tokio. The framing core is byte-pipe agnostic, so the SSH
+# channel below is just the pipe the accepted BEGIN/CHUNK/DONE frames run over.
+russh = { version = "0.65.1", default-features = false, features = ["ring"] }
+tokio = { version = "1", features = [
+    "rt",
+    "rt-multi-thread",
+    "sync",
+    "time",
+    "io-util",
+    "net",
+    "macros",
+] }
+# russh re-exports russh_util but does not make it a direct dependency of the
+# workspace, so it is added here: russh 0.65.1 depends on russh-util 0.52.0,
+# and russh_util::runtime::spawn is how the relay tasks are launched onto the
+# ambient tokio runtime.
+russh-util = "0.52.0"
+# rand provides a CryptoRng for the ssh_key ed25519 private key the test server
+# generates for a real local SSH handshake. russh 0.65.1 / ssh-key 0.7.0-rc.11
+# both depend on rand_core 0.10, and rand 0.10's ThreadRng implements CryptoRng,
+# so rand 0.10 must match ssh-key's rand_core (rand 0.9 pulls rand_core 0.9 and
+# breaks the CryptoRng bound on PrivateKey::random).
+rand = { version = "0.10", features = ["thread_rng"] }
+# ssh-key (as russh re-exports it) supplies PrivateKey/PublicKey for the test
+# server's host key generation and verification.
+#
+# Linux-only durable Store. Transport is storage-agnostic on Windows; on Linux
+# it drives the real SQLite-backed Store for the SSH data plane. Same-owner
+# crate as `protocol` (both from this project), so no external control plane is
+# introduced and no dependency cycle is formed (`state` never imports transport).
+[target.'cfg(target_os = "linux")'.dependencies]
+uliup-state = { path = "../state" }
+
+[dev-dependencies]
+# Only the Linux Store SSH integration tests need a real filesystem root.
+tempfile.workspace = true

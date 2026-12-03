@@ -407,11 +407,19 @@ impl Store {
         Ok(())
     }
     pub fn start_deploy(&mut self, request: &Request) -> Result<Job> {
+        self.start_job(request, false)
+    }
+    pub fn request_rollback(&mut self, request: &Request) -> Result<Job> {
+        self.start_job(request, true)
+    }
+    fn start_job(&mut self, request: &Request, rollback: bool) -> Result<Job> {
         request
             .validate_for_instance(&self.instance.instance_id)
             .map_err(|_| Error::Rejected("STATE_REQUEST_INVALID"))?;
-        let Command::StartDeploy { release_id } = &request.command else {
-            return Err(Error::Rejected("STATE_COMMAND_UNSUPPORTED"));
+        let release_id = match (&request.command, rollback) {
+            (Command::StartDeploy { release_id }, false)
+            | (Command::RequestRollback { release_id }, true) => release_id,
+            _ => return Err(Error::Rejected("STATE_COMMAND_UNSUPPORTED")),
         };
         let json = serde_json::to_vec(
             &serde_json::to_value(request).map_err(|_| Error::Rejected("STATE_REQUEST_INVALID"))?,
@@ -458,16 +466,22 @@ impl Store {
             )
             .optional()?;
         require(
-            state.as_deref() == Some("VERIFIED"),
+            state.as_deref() == Some(if rollback { "RETIRED" } else { "VERIFIED" }),
             "STATE_RELEASE_NOT_DEPLOYABLE",
         )?;
         let (sequence,floor):(i64,i64)=tx.query_row("SELECT r.sequence,i.committed_sequence FROM releases r CROSS JOIN instances i WHERE r.release_id=?1 AND i.singleton=1",[release_id],|r|Ok((r.get(0)?,r.get(1)?)))?;
-        require(sequence > floor, "STATE_RELEASE_REPLAY")?;
+        require(rollback || sequence > floor, "STATE_RELEASE_REPLAY")?;
         let previous: Option<String> = tx.query_row(
             "SELECT active_release_id FROM instances WHERE singleton=1",
             [],
             |r| r.get(0),
         )?;
+        if rollback {
+            require(
+                previous.as_deref().is_some_and(|id| id != release_id),
+                "STATE_ROLLBACK_REQUIRES_ACTIVE",
+            )?;
+        }
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(|_| Error::Rejected("STATE_RANDOM_UNAVAILABLE"))?;
         let id = hex::encode(random);
@@ -480,7 +494,16 @@ impl Store {
             "INSERT INTO requests(request_id,request_digest,job_id) VALUES(?1,?2,?3)",
             params![request.request_id, digest, id],
         )?;
-        event(&tx, Some(&id), "JOB_STARTED", None)?;
+        event(
+            &tx,
+            Some(&id),
+            if rollback {
+                "ROLLBACK_REQUESTED"
+            } else {
+                "JOB_STARTED"
+            },
+            None,
+        )?;
         let job = read_job(&tx, &id)?.ok_or(Error::Rejected("STATE_CORRUPT"))?;
         tx.commit()?;
         Ok(job)
@@ -504,6 +527,24 @@ impl Store {
             || matches!(profile,(p,Phase::MaterializingProject,Phase::StartingProject) if p=="static-files");
         require(allowed || profile_allowed, "STATE_TRANSITION_FORBIDDEN")?;
         self.change(id, expected, next, None, false)
+    }
+    /// Manual rollback reuses an already published RETIRED release. No build is
+    /// represented as having run. Only the active job may take this transition.
+    pub fn advance_reused_publication(&mut self, id: &str) -> Result<Job> {
+        let job = self
+            .job(id)?
+            .ok_or(Error::Rejected("STATE_JOB_NOT_FOUND"))?;
+        require(
+            job.phase == Phase::MaterializingProject && self.release_is_retired(&job.release_id)?,
+            "STATE_REUSE_NOT_ALLOWED",
+        )?;
+        self.change(
+            id,
+            Phase::MaterializingProject,
+            Phase::StartingProject,
+            None,
+            false,
+        )
     }
     pub fn fail(&mut self, id: &str, expected: Phase, code: FailureCode) -> Result<Job> {
         let (next, terminal) = match expected {
@@ -575,14 +616,14 @@ impl Store {
                 "UPDATE releases SET state='ACTIVE' WHERE release_id=?1",
                 [&job.release_id],
             )?;
-            tx.execute("UPDATE instances SET active_release_id=?1,committed_sequence=(SELECT sequence FROM releases WHERE release_id=?1) WHERE singleton=1",[&job.release_id])?;
+            tx.execute("UPDATE instances SET active_release_id=?1,committed_sequence=MAX(committed_sequence,(SELECT sequence FROM releases WHERE release_id=?1)) WHERE singleton=1",[&job.release_id])?;
         }
         if matches!(
             next,
             Phase::Failed | Phase::RolledBack | Phase::FailedRecovery
         ) {
             tx.execute(
-                "UPDATE releases SET state='FAILED' WHERE release_id=?1",
+                "UPDATE releases SET state='FAILED' WHERE release_id=?1 AND state='VERIFIED'",
                 [&job.release_id],
             )?;
         }

@@ -4,6 +4,7 @@
 //! These prove the only safe parts of "upload -> verify -> register release":
 //! abandoned uploads are reclaimed, active/resumable/released work is protected,
 //! orphans are reconciled, and an agent stop mid-cleanup resumes safely.
+use rusqlite::params;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
@@ -12,7 +13,6 @@ use std::{
 };
 use uliup_protocol::{Command, Request};
 use uliup_state::*;
-use rusqlite::params;
 
 fn instance() -> Instance {
     Instance {
@@ -78,7 +78,9 @@ impl Fixture {
         self.state.join("uploads").join(self.find(label))
     }
     fn artpath(&self, label: &str) -> PathBuf {
-        self.state.join("artifacts").join(format!("{}.uli4", self.find(label)))
+        self.state
+            .join("artifacts")
+            .join(format!("{}.uli4", self.find(label)))
     }
     fn hash(data: &[u8]) -> String {
         hex::encode(Sha256::digest(data))
@@ -89,7 +91,9 @@ impl Fixture {
 /// The human-readable `id` is only the request label; the real upload id is the
 /// random hex value begin_upload returns, and finalize must use that.
 fn seal(s: &mut Store, _f: &Fixture, id: &str, data: &[u8]) -> Upload {
-    let u = s.begin_upload(&begin(id, data), UploadLimits::default()).unwrap();
+    let u = s
+        .begin_upload(&begin(id, data), UploadLimits::default())
+        .unwrap();
     s.append_upload(&u.upload_id, 0, data).unwrap();
     s.finalize_upload(&finish(&u.upload_id)).unwrap()
 }
@@ -103,8 +107,11 @@ fn age_store(db: &rusqlite::Connection, label: &str, created_ms: i64) {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    db.execute("UPDATE uploads SET created_ms=?1 WHERE upload_id=?2", params![created_ms, id])
-        .unwrap();
+    db.execute(
+        "UPDATE uploads SET created_ms=?1 WHERE upload_id=?2",
+        params![created_ms, id],
+    )
+    .unwrap();
 }
 
 #[test]
@@ -135,7 +142,10 @@ fn rejected_upload_is_cleansed_but_row_and_events_are_kept() {
         .unwrap()
         .query_row("SELECT COUNT(*) FROM events", [], |r| r.get::<_, i64>(0))
         .unwrap();
-    assert!(events >= count_before as i64, "events are preserved by cleanup");
+    assert!(
+        events >= count_before as i64,
+        "events are preserved by cleanup"
+    );
 }
 
 #[test]
@@ -246,7 +256,10 @@ fn published_sealed_artifact_is_protected_past_ttl() {
     drop(db);
 
     let report = s.cleanup_abandoned().unwrap();
-    assert_eq!(report.succeeded, 0, "released bytes must never be reclaimed");
+    assert_eq!(
+        report.succeeded, 0,
+        "released bytes must never be reclaimed"
+    );
     assert!(f.artpath("pub").exists());
     assert!(f.path("pub").exists());
     assert_eq!(report.cleaned[0].kind, CleanupKind::Keep);
@@ -323,8 +336,11 @@ fn orphan_with_active_lock_is_retained_not_deleted() {
         .write(true)
         .open(uploads.join("busy"))
         .unwrap();
-    rustix::fs::flock(&holder, rustix::fs::FlockOperation::NonBlockingLockExclusive)
-        .unwrap();
+    rustix::fs::flock(
+        &holder,
+        rustix::fs::FlockOperation::NonBlockingLockExclusive,
+    )
+    .unwrap();
 
     let report = s.cleanup_abandoned().unwrap();
     assert!(
@@ -335,7 +351,10 @@ fn orphan_with_active_lock_is_retained_not_deleted() {
         .orphan_outcomes
         .iter()
         .any(|o| matches!(o, OrphanOutcome::Retained));
-    assert!(has_retained, "expected a RETAINED outcome for the locked orphan");
+    assert!(
+        has_retained,
+        "expected a RETAINED outcome for the locked orphan"
+    );
 }
 
 #[test]
@@ -353,9 +372,14 @@ fn migration_003_applies_to_a_v2_store_on_open() {
     )
     .unwrap();
     // Store::open requires the sqlite file to be exactly 0600; seed it that way.
-    fs::set_permissions(f.state.join("state.sqlite"), fs::Permissions::from_mode(0o600))
+    fs::set_permissions(
+        f.state.join("state.sqlite"),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
     assert_eq!(version, 2, "precondition: seed at v2");
     let has_cleanup: bool = db
         .query_row(
@@ -378,7 +402,8 @@ fn migration_003_applies_to_a_v2_store_on_open() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(version, 3, "store advanced to v3");
-    let has_cleanup: bool = rusqlite::Connection::open(f.state.join("state.sqlite")).unwrap()
+    let has_cleanup: bool = rusqlite::Connection::open(f.state.join("state.sqlite"))
+        .unwrap()
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='cleanup'",
             [],

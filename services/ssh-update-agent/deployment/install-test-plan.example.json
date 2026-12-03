@@ -1,0 +1,32 @@
+{
+  "plan_version": 1,
+  "project_root": "/opt/ssh-update-test",
+  "instance_id": "site-test",
+  "app_id": "site",
+  "profile_id": "nextjs-systemd",
+  "target_runtime": "node24",
+  "health_policy_id": "site-http",
+  "project_public_key_hex": "REPLACE_WITH_PROJECT_PUBLIC_ED25519_KEY_64_HEX",
+  "official_public_key_hex": "REPLACE_WITH_SEPARATE_OFFICIAL_PUBLIC_ED25519_KEY_64_HEX",
+  "source_binary": "/usr/lib/ssh-update-agent/uli-ups",
+  "binary_sha256": "REPLACE_WITH_PACKAGE_BINARY_SHA256",
+  "agent_uid": 21001,
+  "agent_gid": 21001,
+  "builder_uid": 21002,
+  "builder_gid": 21002,
+  "application_uid": 21003,
+  "application_gid": 21003,
+  "application_unit": "ssh-update-test-app.service",
+  "node_executable": "/usr/bin/node",
+  "npm_entrypoint": "/usr/share/nodejs/npm/bin/npm-cli.js",
+  "node_major": 24,
+  "unit_directory": "/etc/systemd/system",
+  "deployment_health": {
+    "address": "127.0.0.1",
+    "port": 3030,
+    "path": "/api/health",
+    "deadline_ms": 3000,
+    "expected_status": 200,
+    "release_header": null
+  }
+}

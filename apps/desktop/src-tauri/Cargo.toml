@@ -1,0 +1,39 @@
+[package]
+name = "ssh-update-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[[bin]]
+name = "ssh-update"
+path = "src/main.rs"
+
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.0", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+uliup-client = { path = "../../../crates/client" }
+uli4 = { path = "../../../crates/uli4" }
+ed25519-dalek = "=2.2.0"
+getrandom = "=0.3.4"
+hex = "=0.4.3"
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
+tempfile = "=3.23.0"
+zeroize = "1"
+uliup-transport = { path = "../../../crates/transport" }
+uliup-protocol = { path = "../../../crates/protocol" }
+sha2 = "0.10"
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "=3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }

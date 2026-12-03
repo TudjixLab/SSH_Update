@@ -13,3 +13,8 @@ pub use uploads::*;
 mod cleanup;
 #[cfg(target_os = "linux")]
 pub use cleanup::*;
+
+#[cfg(target_os = "linux")]
+mod releases;
+#[cfg(target_os = "linux")]
+pub use releases::*;
