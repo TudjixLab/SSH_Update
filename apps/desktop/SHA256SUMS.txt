@@ -1,1 +1,2 @@
 f513a6143fe24a955629ea41acd59d97ce86257d6b285d00a92dfaba0cb3a7d8  SSH-Update_0.1.0_x64-setup.exe
+54382695b3b00861d95c0f4b8ad943c8d0f76382f162c07bcb1ea0b33757cec9  SSH-Update_0.1.1_connection_x64-setup.exe
